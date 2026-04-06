@@ -1,0 +1,45 @@
+# Dockerfile optimizado con Alpine Linux
+FROM python:3.11-alpine
+
+# Etiquetas metadata
+LABEL maintainer="gabriela.soto@tecsup.edu.pe"
+LABEL description="TikTok Downloader - Versión optimizada con Alpine"
+LABEL version="1.1.0"
+
+# Configuración de Python para optimización
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# Instalar dependencias del sistema (Alpine)
+RUN apk add --no-cache \
+    ffmpeg \
+    gcc \
+    musl-dev \
+    linux-headers \
+    && rm -rf /var/cache/apk/*
+
+WORKDIR /app
+
+# Copiar e instalar dependencias primero (mejor caché)
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copiar código fuente
+COPY . .
+
+# Crear usuario no-root para seguridad
+RUN adduser -D appuser && \
+    mkdir -p downloads && \
+    chown -R appuser:appuser /app
+
+USER appuser
+
+# Health check para monitoreo
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:5000')" || exit 1
+
+EXPOSE 5000
+
+CMD ["python", "app.py"]

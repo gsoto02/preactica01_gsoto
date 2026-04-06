@@ -1,0 +1,57 @@
+# Dockerfile Multi-stage para minimizar tamaño
+# Stage 1: Builder - Compila y prepara dependencias
+FROM python:3.11-alpine AS builder
+
+# Instalar herramientas de compilación
+RUN apk add --no-cache \
+    gcc \
+    musl-dev \
+    linux-headers
+
+WORKDIR /build
+
+# Copiar dependencias
+COPY requirements.txt .
+
+# Instalar en directorio temporal
+RUN pip install --user --no-cache-dir -r requirements.txt
+
+# Stage 2: Runtime - Imagen final ligera
+FROM python:3.11-alpine
+
+# Instalar solo runtime dependencies (sin compiladores)
+RUN apk add --no-cache \
+    ffmpeg \
+    ca-certificates
+
+# Crear usuario no-root
+RUN adduser -D appuser
+
+WORKDIR /app
+
+# Copiar dependencias instaladas desde builder
+COPY --from=builder --chown=appuser:appuser /root/.local /home/appuser/.local
+
+# Copiar código fuente
+COPY --chown=appuser:appuser . .
+
+# Configurar PATH
+ENV PATH=/home/appuser/.local/bin:$PATH
+
+# Configuraciones de Python
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+# Crear directorio de descargas
+RUN mkdir -p downloads && chown -R appuser:appuser downloads
+
+# Cambiar a usuario no-root
+USER appuser
+
+EXPOSE 5000
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:5000')" || exit 1
+
+CMD ["python", "app.py"]
